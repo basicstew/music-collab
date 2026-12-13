@@ -44,6 +44,11 @@ class AWN extends Node {
 }
 if(!w.Blob.prototype.text) w.Blob.prototype.text=function(){return new Promise(r=>{const fr=new w.FileReader();fr.onload=()=>r(fr.result);fr.readAsText(this)})};
 require('fake-indexeddb/auto'); w.indexedDB = globalThis.indexedDB; w.eval('var indexedDB = window.indexedDB');
+w.Worker = class { constructor(u,o){ this.opts=o; } postMessage(m){ const self=this; let i=0; const send=d=>setTimeout(()=>self.onmessage({data:d}), 10*(++i));
+  send({type:'progress',file:'model.onnx',loaded:50e6,total:92e6}); send({type:'ready'});
+  m.parts.forEach((p,k)=>send({type:'step',i:k+1,of:m.parts.length}));
+  const pcm=new Float32Array(24000*1.5); pcm[0]=0.9; send({type:'done',rate:24000,pcm}); } };
+globalThis.__parts = null;
 w.AudioContext = Ctx; w.AudioWorkletNode = AWN;
 w.ResizeObserver = class { observe(){} };
 w.HTMLCanvasElement.prototype.getContext = () => ({ scale(){}, fillRect(){}, set fillStyle(v){}, set globalAlpha(v){} });
@@ -118,6 +123,23 @@ const click = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }
   console.log('tracks after merge', S.song.tracks.map(t=>t.name+'/'+t.author).join(', '));
   const at = S.song.tracks.find(t=>t.type==='audio');
   console.log('audio survived roundtrip?', at.audio.pcm.length);
+  // speech track
+  click($('#addS'));
+  $('#ttsText').value = 'Hello there. This is Layer!\nSecond line here'; $('#ttsText').dispatchEvent(new w.Event('input'));
+  $('#ttsBar').value = '1'; $('#ttsBar').dispatchEvent(new w.Event('change'));
+  $('#ttsVoice').value = 'bm_george'; $('#ttsVoice').dispatchEvent(new w.Event('change'));
+  click($('#ttsGo')); await sleep(30); console.log('tts msg while busy:', $('#ttsMsg').textContent, 'disabled', $('#ttsGo').disabled);
+  await sleep(200);
+  const sp = S.song.tracks.find(t=>t.type==='speech');
+  console.log('speech audio', sp.audio && sp.audio.rate, sp.audio && sp.audio.pcm.length, 'offset', sp.audio && sp.audio.offset, 'label', w.document.querySelector('.trk:last-child .by').textContent, 'btn', $('#ttsGo').textContent);
+  // play includes speech
+  starts.length=0; click($('#play')); await sleep(300); click($('#play'));
+  console.log('starts incl speech', starts.filter(([a,b])=>b===0).length);
+  // export/import roundtrip keeps tts
+  click($('#bShare')); await sleep(100); const j2 = JSON.parse(await blobText.text());
+  const st = j2.song.tracks.find(t=>t.type==='speech'); console.log('export speech', !!st.audio.pcm16, JSON.stringify(st.tts));
+  // record while speech selected makes a new mic track
+  const nBefore = S.song.tracks.length; click($('#rec')); await sleep(100); console.log('rec from speech made', S.song.tracks[S.song.tracks.length-1].type, S.song.tracks.length-nBefore); click($('#rec')); await sleep(200);
   await sleep(600); const all = await new Promise(r=>{const q=w.indexedDB.open('layer',1);q.onsuccess=()=>{const g=q.result.transaction('songs').objectStore('songs').getAll();g.onsuccess=()=>r(g.result)}});
   console.log('saved songs', all.length, 'tracks', all[0].tracks.length, 'pcm type', all[0].tracks.find(t=>t.audio)?.audio.pcm.constructor.name, 'has _ch?', '_ch' in all[0].tracks[0]);
   console.log('ERRORS:', errs.length ? errs.join('\n') : 'none');

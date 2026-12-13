@@ -17,6 +17,13 @@ inst?, notes?[{t beats,d beats,n midi,v}], audio?{rate,offset seconds,pcm Float3
 Saved in IndexedDB. Share = .layer.json file (audio as 16-bit PCM base64). Opening a file with the same
 song id merges new/changed tracks by track id and `updated` time.
 
+## Text to speech
+- "Speech" tracks turn typed text into a voice with Kokoro-82M (kokoro-js 1.2.1, q8, WASM) running in a Web Worker
+  on the device. First use downloads the model (~90 MB) from Hugging Face; the browser caches it after that.
+- Text is split by line and sentence; parts are joined with a short gap. Output is 24 kHz mono, stored like any
+  audio take (offset = start bar). Track keeps {text, voice, speed, bar} so it can be spoken again.
+- A paid cloud voice (e.g. ElevenLabs, OpenAI) would sound richer but needs an API key and costs money.
+
 ## Testing
 test/harness.js runs the page in jsdom with a fake Web Audio + fake mic (needs jsdom, fake-indexeddb).
 It checks drum grid edits, MIDI recording, audio alignment (simulated 50 ms delay), calibration,
@@ -24,5 +31,6 @@ loop playback scheduling, export/import merge and IndexedDB saving. No real brow
 
 ## Not done yet
 - Hosting (needs a public GitHub repo + Pages, or another HTTPS host). Mic does not work inside a claude.ai artifact.
+- Text to speech has not been run on a real device (model host unreachable from the build machine).
 - Online sharing (would need a backend such as Supabase/Firebase and accounts). Live jamming is out of scope.
 - Undo, tempo change stretching audio, Bluetooth headphone latency (calibrate with the speaker; AirPods add a lot).
