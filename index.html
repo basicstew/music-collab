@@ -26,6 +26,7 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--inst);mi
 header{display:flex;gap:8px;align-items:center;padding:10px 12px;flex-wrap:wrap}
 header h1{font-size:22px;margin:0 6px 0 0;letter-spacing:-.5px}
 header h1 b{color:var(--acc)}
+a.lnk{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--tts);color:var(--ink);text-decoration:none}
 #title{flex:1 1 140px;font-weight:700;background:transparent;border-color:transparent;font-size:18px}
 #title:focus{border-color:var(--line)}
 .grow{flex:1}
@@ -98,6 +99,7 @@ dialog .rowf{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 
   <button id="bShare">Share</button>
   <button id="bOpen">Open</button>
   <button id="bSet" aria-label="Settings">Settings</button>
+  <a class="lnk" href="tts/">Text to speech</a>
 </header>
 <div class="tbar">
   <button id="play" aria-label="Play">▶</button>
@@ -111,12 +113,11 @@ dialog .rowf{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 
   <label class="n">Bars <input id="bars" type="number" min="1" max="64" value="8" inputmode="numeric"></label>
 </div>
 <div id="tracks"><div id="head"></div></div>
-<div id="empty" class="hint">Add a track to start. Mic tracks record your voice or guitar. Keys and Drums tracks record notes you can edit later. Speech tracks turn typed words into a realistic voice. Headphones keep the other tracks out of your mic.</div>
+<div id="empty" class="hint">Add a track to start. Mic tracks record your voice or guitar. Keys and Drums tracks record notes you can edit later. Headphones keep the other tracks out of your mic.</div>
 <div class="add">
   <button class="a" id="addA">+ Mic track</button>
   <button class="i" id="addI">+ Keys track</button>
   <button class="d" id="addD">+ Drums track</button>
-  <button class="s" id="addS">+ Speech track</button>
 </div>
 <div id="panel" class="hide"></div>
 </div>
@@ -549,92 +550,6 @@ async function calibrate() {
   msg.textContent = 'Measured ' + ms + ' ms. New takes will be shifted by this much.';
 }
 
-// ---------- text to speech (Kokoro, runs on the device) ----------
-const TTS_WORKER = `let tts = null, loading = null;
-function load() {
-  if (tts) return Promise.resolve(tts);
-  if (!loading) loading = (async () => {
-    const m = await import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js');
-    tts = await m.KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', { dtype: 'q8', device: 'wasm',
-      progress_callback: p => { if (p.status === 'progress') postMessage({ type: 'progress', file: p.file, loaded: p.loaded, total: p.total }); } });
-    return tts;
-  })().catch(e => { loading = null; throw e; });
-  return loading;
-}
-onmessage = async e => {
-  const m = e.data;
-  try {
-    const t = await load();
-    postMessage({ type: 'ready' });
-    const parts = [];
-    for (let i = 0; i < m.parts.length; i++) {
-      postMessage({ type: 'step', i: i + 1, of: m.parts.length });
-      const a = await t.generate(m.parts[i], { voice: m.voice, speed: m.speed });
-      parts.push(a.audio);
-    }
-    const rate = 24000, gap = Math.round(rate * 0.18);
-    let len = 0; for (const p of parts) len += p.length + gap;
-    const out = new Float32Array(Math.max(1, len - gap)); let o = 0;
-    for (const p of parts) { out.set(p.subarray(0, Math.min(p.length, out.length - o)), o); o += p.length + gap; }
-    postMessage({ type: 'done', rate, pcm: out }, [out.buffer]);
-  } catch (err) { postMessage({ type: 'error', message: String((err && err.message) || err) }); }
-};`;
-const TTS = { worker: null, ready: false, busy: null, msg: '', files: {} };
-function ttsWorker() {
-  if (!TTS.worker) {
-    const url = URL.createObjectURL(new Blob([TTS_WORKER], { type: 'text/javascript' }));
-    TTS.worker = new Worker(url, { type: 'module' });
-  }
-  return TTS.worker;
-}
-function splitText(text) {
-  const out = [];
-  for (const line of text.split(/\n+/)) {
-    const l = line.trim(); if (!l) continue;
-    const parts = l.match(/[^.!?]+[.!?]*["')\]]*\s*/g) || [l];
-    let cur = '';
-    for (const s of parts) { if ((cur + s).length > 300 && cur) { out.push(cur.trim()); cur = ''; } cur += s; }
-    if (cur.trim()) out.push(cur.trim());
-  }
-  return out;
-}
-function ttsStatus(t, msg) { TTS.msg = msg; if (S.sel === t.id) { const m = $('#ttsMsg'); if (m) m.textContent = msg; } }
-async function speak(t) {
-  const z = t.tts, parts = splitText(z.text || '');
-  if (!parts.length) { toast('Type some words first.'); return; }
-  if (TTS.busy) { toast('Still speaking the last one.'); return; }
-  await ensureCtx();
-  TTS.busy = t.id; TTS.files = {}; renderPanel();
-  ttsStatus(t, TTS.ready ? 'Getting the voice ready…' : 'Downloading the voice (first time only)…');
-  let w;
-  try { w = ttsWorker(); } catch { TTS.busy = null; ttsStatus(t, 'This browser cannot run the voice.'); renderPanel(); return; }
-  const result = await new Promise(res => {
-    w.onmessage = e => {
-      const m = e.data;
-      if (m.type === 'progress') {
-        TTS.files[m.file] = [m.loaded || 0, m.total || 0];
-        let a = 0, b = 0; for (const k in TTS.files) { a += TTS.files[k][0]; b += TTS.files[k][1]; }
-        if (b) ttsStatus(t, 'Downloading the voice: ' + Math.round(a / 1048576) + ' of ' + Math.round(b / 1048576) + ' MB');
-      } else if (m.type === 'ready') { TTS.ready = true; }
-      else if (m.type === 'step') ttsStatus(t, m.of > 1 ? `Speaking part ${m.i} of ${m.of}…` : 'Speaking…');
-      else if (m.type === 'done' || m.type === 'error') res(m);
-    };
-    w.onerror = e => { e.preventDefault?.(); TTS.worker = null; res({ type: 'error', message: e.message || 'the voice could not load' }); };
-    w.postMessage({ parts, voice: z.voice, speed: z.speed });
-  });
-  TTS.busy = null;
-  if (result.type === 'error') {
-    ttsStatus(t, 'The voice did not work: ' + result.message + '. Check your connection and try again.');
-    renderPanel(); $('#ttsMsg') && ($('#ttsMsg').textContent = TTS.msg); return;
-  }
-  t.audio = { rate: result.rate, offset: (z.bar - 1) * S.song.bpb * spb(), pcm: result.pcm };
-  t._buf = null; chan(t); t.updated = Date.now();
-  const secs = result.pcm.length / result.rate, songSecs = loopBeats() * spb();
-  TTS.msg = '';
-  render(); save();
-  toast(secs + t.audio.offset > songSecs ? 'Speech added. It runs past the end of the song, so add more bars to hear all of it.' : 'Speech added at bar ' + z.bar + '. Press ▶ to hear it with the song.');
-}
-
 // ---------- tracks ----------
 function addTrack(type, select = true) {
   const n = S.song.tracks.filter(t => t.type === type).length + 1;
@@ -643,7 +558,6 @@ function addTrack(type, select = true) {
   if (type === 'inst') { t.inst = 'keys'; t.notes = []; }
   if (type === 'drums') t.notes = [];
   if (type === 'audio') { t.audio = null; t.nudge = 0; }
-  if (type === 'speech') { t.audio = null; t.nudge = 0; t.tts = { text: '', voice: 'af_heart', speed: 1, bar: 1 }; }
   S.song.tracks.push(t); chan(t);
   if (select) S.sel = t.id;
   render(); save();
@@ -704,23 +618,7 @@ function renderPanel() {
   p.classList.remove('hide');
   p.style.setProperty('--c', COLORS[t.type]);
   const top = `<div class="top"><h2 style="color:${COLORS[t.type]}">${esc(t.name)}</h2>`;
-  if (t.type === 'speech') {
-    const z = t.tts || (t.tts = { text: '', voice: 'af_heart', speed: 1, bar: 1 });
-    p.innerHTML = top + `<span class="grow"></span><button data-p="rename">Rename</button><button data-p="del">Delete</button></div>
-      <textarea id="ttsText" maxlength="2000" placeholder="Type the words to speak. Each line or sentence is spoken in turn.">${esc(z.text)}</textarea>
-      <div class="top" style="margin:8px 0"><select id="ttsVoice" aria-label="Voice">${Object.entries(VOICES).map(([k, v]) => `<option value="${k}" ${k === z.voice ? 'selected' : ''}>${v}</option>`).join('')}</select>
-      <label class="n">Speed <input type="range" id="ttsSpeed" min="0.7" max="1.3" step="0.05" value="${z.speed}" style="width:90px"></label>
-      <label class="n">Start at bar <input type="number" id="ttsBar" min="1" max="${S.song.bars}" value="${z.bar}" inputmode="numeric"></label>
-      <button id="ttsGo" class="on">${t.audio ? 'Speak again' : 'Speak'}</button></div>
-      <p class="small" id="ttsMsg">${TTS.ready ? '' : 'The voice runs on your device. The first time, it downloads about 90 MB, then it works offline.'}</p>
-      ${t.audio ? `<label class="n" style="margin:6px 0">Fine tune timing <input type="range" min="-500" max="500" step="5" value="${t.nudge || 0}" data-p="nudge" style="flex:1;width:auto"> <span id="nudgeV">${t.nudge || 0} ms</span></label>` : ''}`;
-    $('#ttsText').oninput = e => { z.text = e.target.value; save(); };
-    $('#ttsVoice').onchange = e => { z.voice = e.target.value; save(); };
-    $('#ttsSpeed').onchange = e => { z.speed = +e.target.value; save(); };
-    $('#ttsBar').onchange = e => { z.bar = clamp(Math.round(+e.target.value) || 1, 1, S.song.bars); e.target.value = z.bar; if (t.audio) { t.audio.offset = (z.bar - 1) * S.song.bpb * spb(); t.updated = Date.now(); render(); } save(); };
-    $('#ttsGo').onclick = () => speak(t);
-    if (TTS.busy === t.id) { $('#ttsGo').disabled = true; $('#ttsMsg').textContent = TTS.msg; }
-  } else if (t.type === 'audio') {
+  if (isAud(t)) {
     p.innerHTML = top + `<span class="grow"></span><button data-p="rename">Rename</button><button data-p="del">Delete</button></div>
       ${t.audio ? `<label class="n" style="margin:6px 0">Fine tune timing <input type="range" min="-120" max="120" step="1" value="${t.nudge || 0}" data-p="nudge" style="flex:1;width:auto"> <span id="nudgeV">${t.nudge || 0} ms</span></label>
       <p class="small">Recorded by ${esc(t.author)}. Drag left if this take sounds late, right if early. Press ● again to record a new take on a new track.</p>`
@@ -908,7 +806,6 @@ $('#bars').onchange = () => { S.song.bars = clamp(Math.round(+$('#bars').value) 
 $('#addA').onclick = () => addTrack('audio');
 $('#addI').onclick = () => addTrack('inst');
 $('#addD').onclick = () => addTrack('drums');
-$('#addS').onclick = () => addTrack('speech');
 $('#bShare').onclick = share;
 $('#bOpen').onclick = () => $('#file').click();
 $('#file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importFile(f); };

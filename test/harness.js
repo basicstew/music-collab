@@ -123,23 +123,8 @@ const click = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }
   console.log('tracks after merge', S.song.tracks.map(t=>t.name+'/'+t.author).join(', '));
   const at = S.song.tracks.find(t=>t.type==='audio');
   console.log('audio survived roundtrip?', at.audio.pcm.length);
-  // speech track
-  click($('#addS'));
-  $('#ttsText').value = 'Hello there. This is Layer!\nSecond line here'; $('#ttsText').dispatchEvent(new w.Event('input'));
-  $('#ttsBar').value = '1'; $('#ttsBar').dispatchEvent(new w.Event('change'));
-  $('#ttsVoice').value = 'bm_george'; $('#ttsVoice').dispatchEvent(new w.Event('change'));
-  click($('#ttsGo')); await sleep(30); console.log('tts msg while busy:', $('#ttsMsg').textContent, 'disabled', $('#ttsGo').disabled);
-  await sleep(200);
-  const sp = S.song.tracks.find(t=>t.type==='speech');
-  console.log('speech audio', sp.audio && sp.audio.rate, sp.audio && sp.audio.pcm.length, 'offset', sp.audio && sp.audio.offset, 'label', w.document.querySelector('.trk:last-child .by').textContent, 'btn', $('#ttsGo').textContent);
-  // play includes speech
-  starts.length=0; click($('#play')); await sleep(300); click($('#play'));
-  console.log('starts incl speech', starts.filter(([a,b])=>b===0).length);
-  // export/import roundtrip keeps tts
-  click($('#bShare')); await sleep(100); const j2 = JSON.parse(await blobText.text());
-  const st = j2.song.tracks.find(t=>t.type==='speech'); console.log('export speech', !!st.audio.pcm16, JSON.stringify(st.tts));
-  // record while speech selected makes a new mic track
-  const nBefore = S.song.tracks.length; click($('#rec')); await sleep(100); console.log('rec from speech made', S.song.tracks[S.song.tracks.length-1].type, S.song.tracks.length-nBefore); click($('#rec')); await sleep(200);
+  // text to speech now lives on its own page; Layer only links to it
+  console.log('tts link', $('a.lnk') && $('a.lnk').getAttribute('href'), 'no speech button', !$('#addS'));
   await sleep(600); const all = await new Promise(r=>{const q=w.indexedDB.open('layer',1);q.onsuccess=()=>{const g=q.result.transaction('songs').objectStore('songs').getAll();g.onsuccess=()=>r(g.result)}});
   console.log('saved songs', all.length, 'tracks', all[0].tracks.length, 'pcm type', all[0].tracks.find(t=>t.audio)?.audio.pcm.constructor.name, 'has _ch?', '_ch' in all[0].tracks[0]);
   console.log('ERRORS:', errs.length ? errs.join('\n') : 'none');

@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#131316">
+<title>Layer Voice</title>
+<meta name="claude:search" content="Layer Voice turns typed text into realistic speech right in the browser. You type words, pick a voice such as a US, UK or country drawl character voice, set the speed, listen and save the audio as a WAV file. Dark studio look with a purple accent, like a simple text to speech or voiceover tool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#131316;--panel:#1d1e23;--panel2:#26272e;--line:#34353d;--ink:#f2f0ea;--dim:#9a9aa3;--acc:#b48cff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Space Grotesk",system-ui,-apple-system,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{max-width:720px;margin:0 auto;padding:14px 14px 40px}
+header{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+h1{font-size:26px;margin:0;letter-spacing:-.5px;flex:1}
+h1 b{color:var(--acc)}
+a{color:var(--ink)}
+a.back{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:10px;text-decoration:none}
+button,select,textarea,input{font:inherit;color:inherit}
+textarea{width:100%;min-height:180px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:17px;resize:vertical}
+select{background:var(--panel2);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px;font-size:16px;flex:1 1 220px}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer}
+button.go{background:var(--acc);color:#1a1124;border-color:var(--acc);font-weight:700;flex:1 1 140px}
+button:disabled{opacity:.5}
+button:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
+label{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:14px}
+input[type=range]{accent-color:var(--acc);width:120px}
+#msg{color:var(--dim);min-height:24px;font-size:14px}
+#note{color:var(--dim);font-size:14px;margin:6px 0 0}
+audio{width:100%;margin-top:6px}
+#out{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:14px}
+#said{font-size:13px;color:var(--dim);margin:8px 0 0;word-break:break-word}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Layer <b>Voice</b></h1><a class="back" href="../">Back to Layer</a></header>
+  <textarea id="text" maxlength="3000" placeholder="Type what you want said. Each line or sentence is spoken in turn."></textarea>
+  <div class="row">
+    <select id="voice" aria-label="Voice"></select>
+    <label>Speed <input type="range" id="speed" min="0.7" max="1.3" step="0.05" value="1"> <span id="speedV">1.0×</span></label>
+  </div>
+  <div class="row"><button class="go" id="go">Speak</button></div>
+  <div id="msg">The voice runs on your device. The first time, it downloads about 90 MB, then it works offline.</div>
+  <p id="note" class="hide"></p>
+  <div id="out" class="hide">
+    <audio id="player" controls></audio>
+    <div class="row"><button id="save">Save audio</button></div>
+    <p id="said" class="hide"></p>
+  </div>
+</main>
+<script>
+{
+const $ = s => document.querySelector(s);
+const VOICES = [
+  ['af_heart', 'Heart (US, female)'], ['af_bella', 'Bella (US, female)'], ['af_nicole', 'Nicole (US, female, soft)'],
+  ['am_michael', 'Michael (US, male)'], ['am_fenrir', 'Fenrir (US, male)'], ['am_puck', 'Puck (US, male)'],
+  ['bf_emma', 'Emma (UK, female)'], ['bm_george', 'George (UK, male)'], ['bm_fable', 'Fable (UK, male)'],
+  ['country', 'Country drawl (character voice, male)']
+];
+const LS = { get(k, d) { try { const v = localStorage.getItem('layervoice.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('layervoice.' + k, JSON.stringify(v)); } catch {} } };
+$('#voice').innerHTML = VOICES.map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+$('#voice').value = LS.get('voice', 'af_heart'); if (!$('#voice').value) $('#voice').value = 'af_heart';
+$('#speed').value = LS.get('speed', 1); $('#speedV').textContent = (+$('#speed').value).toFixed(2).replace(/0$/, '') + '×';
+$('#text').value = LS.get('text', '');
+const NOTES = { country: 'A fun character voice: it stretches the long "i" (time sounds like tahm), drops the g in -ing words, says "pin" for "pen" and slows down a little. Spelling words the way you want them said, like y\'all or fixin\', helps too.' };
+function showNote() { const n = NOTES[$('#voice').value]; $('#note').textContent = n || ''; $('#note').classList.toggle('hide', !n); }
+showNote();
+$('#voice').onchange = () => { LS.set('voice', $('#voice').value); showNote(); };
+$('#speed').oninput = () => { $('#speedV').textContent = (+$('#speed').value).toFixed(2).replace(/0$/, '') + '×'; LS.set('speed', +$('#speed').value); };
+$('#text').oninput = () => LS.set('text', $('#text').value);
+
+// The voice model (Kokoro, 82M parameters) runs in a worker so the page stays responsive.
+const WORKER = `let tts = null, loading = null;
+function load() {
+  if (tts) return Promise.resolve(tts);
+  if (!loading) loading = (async () => {
+    const m = await import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js');
+    tts = await m.KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', { dtype: 'q8', device: 'wasm',
+      progress_callback: p => { if (p.status === 'progress') postMessage({ type: 'progress', file: p.file, loaded: p.loaded, total: p.total }); } });
+    return tts;
+  })().catch(e => { loading = null; throw e; });
+  return loading;
+}
+const V = 'aeiouɪʊɛæʌɔɑəɜɚɐ';
+function drawl(ph) {
+  return ph.split(/(\\s+)/).map(w => {
+    w = w.replace(/aɪ/g, 'aː').replace(/ɛ(?=[nm])/g, 'ɪ');
+    const m = w.match(/^(.*)ɪŋ([^a-zɪʊɛæʌɔɑəɜɚɐŋ]*)$/);
+    if (m) { const pre = m[1], k = Math.max(pre.lastIndexOf('ˈ'), pre.lastIndexOf('ˌ')); if (k >= 0 && [...pre.slice(k + 1)].some(c => V.includes(c))) w = pre + 'ɪn' + m[2]; }
+    return w;
+  }).join('');
+}
+onmessage = async e => {
+  const m = e.data;
+  try {
+    const t = await load();
+    postMessage({ type: 'ready' });
+    const plain = t.tokenizer;
+    if (m.accent === 'country') t.tokenizer = (ph, o) => plain(drawl(ph), o);
+    const parts = [];
+    try {
+      for (let i = 0; i < m.parts.length; i++) {
+        postMessage({ type: 'step', i: i + 1, of: m.parts.length });
+        const a = await t.generate(m.parts[i], { voice: m.voice, speed: m.speed });
+        parts.push(a.audio);
+      }
+    } finally { t.tokenizer = plain; }
+    const rate = 24000, gap = Math.round(rate * 0.2);
+    let len = 0; for (const p of parts) len += p.length + gap;
+    const out = new Float32Array(Math.max(1, len - gap)); let o = 0;
+    for (const p of parts) { out.set(p.subarray(0, Math.min(p.length, out.length - o)), o); o += p.length + gap; }
+    postMessage({ type: 'done', rate, pcm: out }, [out.buffer]);
+  } catch (err) { postMessage({ type: 'error', message: String((err && err.message) || err) }); }
+};`;
+let worker = null, busy = false, files = {}, wavFile = null;
+function getWorker() { if (!worker) worker = new Worker(URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' })), { type: 'module' }); return worker; }
+function split(text) {
+  const out = [];
+  for (const line of text.split(/\n+/)) {
+    const l = line.trim(); if (!l) continue;
+    const parts = l.match(/[^.!?]+[.!?]*["')\]]*\s*/g) || [l]; let cur = '';
+    for (const s of parts) { if ((cur + s).length > 300 && cur) { out.push(cur.trim()); cur = ''; } cur += s; }
+    if (cur.trim()) out.push(cur.trim());
+  }
+  return out;
+}
+const COUNTRY_WORDS = [[/\byou all\b/gi, "y'all"]];
+function wav(pcm, rate) {
+  const b = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(b), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  return new Blob([b], { type: 'audio/wav' });
+}
+const msg = t => { $('#msg').textContent = t; };
+$('#go').onclick = async () => {
+  if (busy) return;
+  const choice = $('#voice').value, country = choice === 'country';
+  let text = $('#text').value;
+  if (country) for (const [re, s] of COUNTRY_WORDS) text = text.replace(re, s);
+  const parts = split(text);
+  if (!parts.length) { msg('Type some words first.'); return; }
+  busy = true; $('#go').disabled = true; files = {};
+  msg('Getting the voice ready…');
+  let w; try { w = getWorker(); } catch { busy = false; $('#go').disabled = false; msg('This browser cannot run the voice.'); return; }
+  const speed = +$('#speed').value * (country ? 0.9 : 1);
+  const res = await new Promise(done => {
+    w.onmessage = e => {
+      const m = e.data;
+      if (m.type === 'progress') { files[m.file] = [m.loaded || 0, m.total || 0]; let a = 0, b = 0; for (const k in files) { a += files[k][0]; b += files[k][1]; } if (b) msg('Downloading the voice (first time only): ' + Math.round(a / 1048576) + ' of ' + Math.round(b / 1048576) + ' MB'); }
+      else if (m.type === 'step') msg(m.of > 1 ? `Speaking part ${m.i} of ${m.of}…` : 'Speaking…');
+      else if (m.type === 'done' || m.type === 'error') done(m);
+    };
+    w.onerror = e => { e.preventDefault?.(); worker = null; done({ type: 'error', message: e.message || 'the voice could not load' }); };
+    w.postMessage({ parts, voice: country ? 'am_michael' : choice, speed, accent: country ? 'country' : '' });
+  });
+  busy = false; $('#go').disabled = false;
+  if (res.type === 'error') { msg('The voice did not work: ' + res.message + '. Check your connection and try again.'); return; }
+  const blob = wav(res.pcm, res.rate);
+  wavFile = new File([blob], (text.trim().slice(0, 24).replace(/[^\w ]+/g, '').trim() || 'voice') + '.wav', { type: 'audio/wav' });
+  const p = $('#player'); if (p.src) URL.revokeObjectURL(p.src); p.src = URL.createObjectURL(blob);
+  $('#out').classList.remove('hide');
+  $('#said').textContent = country && text !== $('#text').value ? 'Read as: ' + text : ''; $('#said').classList.toggle('hide', !$('#said').textContent);
+  msg('Done: ' + (res.pcm.length / res.rate).toFixed(1) + ' seconds. Tap play to listen.');
+  try { await p.play(); } catch {}
+};
+$('#save').onclick = async () => {
+  if (!wavFile) return;
+  try { if (navigator.canShare && navigator.canShare({ files: [wavFile] })) { await navigator.share({ files: [wavFile] }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(wavFile); a.download = wavFile.name; document.body.appendChild(a); a.click(); a.remove();
+  msg('Audio saved as ' + wavFile.name + '.');
+};
+}
+</script>
+</body>
+</html>

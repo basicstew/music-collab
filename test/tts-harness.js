@@ -1,0 +1,33 @@
+// Checks the standalone text to speech page (tts/index.html) in jsdom with a fake voice worker.
+const { JSDOM } = require('jsdom');
+const fs = require('fs');
+const html = fs.readFileSync(__dirname + '/../tts/index.html', 'utf8');
+const errs = [];
+const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://localhost/tts/' });
+const w = dom.window, $ = s => w.document.querySelector(s);
+w.addEventListener('error', e => errs.push('ERR ' + e.message));
+let sent = null;
+w.Worker = class { postMessage(m) { sent = m; let i = 0; const send = d => setTimeout(() => this.onmessage({ data: d }), 10 * (++i));
+  send({ type: 'progress', file: 'model.onnx', loaded: 50e6, total: 92e6 }); send({ type: 'ready' });
+  m.parts.forEach((p, k) => send({ type: 'step', i: k + 1, of: m.parts.length }));
+  send({ type: 'done', rate: 24000, pcm: new Float32Array(24000) }); } };
+w.URL.createObjectURL = () => 'blob:x'; w.URL.revokeObjectURL = () => {};
+w.HTMLMediaElement.prototype.play = async () => {};
+let saved = null; w.HTMLAnchorElement.prototype.click = function () { saved = this.download; };
+w.eval(html.match(/<script>\n([\s\S]*?)<\/script>/)[1]);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  console.log('voices', $('#voice').options.length, 'back link', $('a.back').getAttribute('href'));
+  $('#go').click(); console.log('empty:', $('#msg').textContent);
+  $('#text').value = 'Hello there. How are you all doing?\nGoing to the store.'; $('#text').dispatchEvent(new w.Event('input'));
+  $('#voice').value = 'country'; $('#voice').dispatchEvent(new w.Event('change'));
+  console.log('note shown', !$('#note').classList.contains('hide'));
+  $('#go').click(); await sleep(25); console.log('busy:', $('#msg').textContent, $('#go').disabled);
+  await sleep(150);
+  console.log('sent', JSON.stringify(sent));
+  console.log('done:', $('#msg').textContent, 'player shown', !$('#out').classList.contains('hide'), 'said:', $('#said').textContent);
+  $('#save').click(); console.log('saved file', saved);
+  console.log('remembered voice', w.localStorage.getItem('layervoice.voice'));
+  console.log('ERRORS:', errs.length ? errs.join('\n') : 'none');
+  process.exit(0);
+})();
