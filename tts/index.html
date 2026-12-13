@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#131316">
 <title>Layer Voice</title>
-<meta name="claude:search" content="Layer Voice turns typed text into realistic speech right in the browser. You type words, pick a voice such as a US, UK, upbeat narrator or country drawl character voice, set the speed, listen and save the audio as a WAV file. Dark studio look with a purple accent, like a simple text to speech or voiceover tool.">
+<meta name="claude:search" content="Layer Voice turns typed text into realistic speech right in the browser. You type words, pick a voice such as a US, UK, upbeat narrator, slow old man or country drawl character voice, set the speed, listen and save the audio as a WAV file. Dark studio look with a purple accent, like a simple text to speech or voiceover tool.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -60,15 +60,15 @@ const VOICES = [
   ['af_heart', 'Heart (US, female)'], ['af_bella', 'Bella (US, female)'], ['af_nicole', 'Nicole (US, female, soft)'],
   ['am_michael', 'Michael (US, male)'], ['am_fenrir', 'Fenrir (US, male)'], ['am_puck', 'Puck (US, male)'],
   ['bf_emma', 'Emma (UK, female)'], ['bm_george', 'George (UK, male)'], ['bm_fable', 'Fable (UK, male)'],
-  ['narrator', 'Narrator (upbeat, female)'], ['country', 'Country drawl (character voice, male)']
+  ['narrator', 'Narrator (upbeat, female)'], ['oldman', 'Old man (slow)'], ['country', 'Country drawl (character voice, male)']
 ];
 const LS = { get(k, d) { try { const v = localStorage.getItem('layervoice.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('layervoice.' + k, JSON.stringify(v)); } catch {} } };
 $('#voice').innerHTML = VOICES.map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
 $('#voice').value = LS.get('voice', 'af_heart'); if (!$('#voice').value) $('#voice').value = 'af_heart';
 $('#speed').value = LS.get('speed', 1); $('#speedV').textContent = (+$('#speed').value).toFixed(2).replace(/0$/, '') + '×';
 $('#text').value = LS.get('text', '');
-const PRESETS = { narrator: { voice: 'af_bella', speed: 1.06, pitch: 1.06 }, country: { voice: 'am_michael', speed: 0.9, accent: 'country' } };
-const NOTES = { narrator: 'A bright, upbeat narrator: the Bella voice, a little faster and pitched up a touch.', country: 'A fun character voice: it stretches the long "i" (time sounds like tahm), drops the g in -ing words, says "pin" for "pen" and slows down a little. Spelling words the way you want them said, like y\'all or fixin\', helps too.' };
+const PRESETS = { narrator: { voice: 'af_bella', speed: 1.06, pitch: 1.06 }, oldman: { voice: 'am_fenrir', speed: 0.8, pitch: 0.9, wobble: 0.012, gap: 0.65, commas: true }, country: { voice: 'am_michael', speed: 0.9, accent: 'country' } };
+const NOTES = { oldman: 'A slow old man: the deep Fenrir voice, slowed down and lowered, with long pauses at commas and full stops and a slight wobble.', narrator: 'A bright, upbeat narrator: the Bella voice, a little faster and pitched up a touch.', country: 'A fun character voice: it stretches the long "i" (time sounds like tahm), drops the g in -ing words, says "pin" for "pen" and slows down a little. Spelling words the way you want them said, like y\'all or fixin\', helps too.' };
 function showNote() { const n = NOTES[$('#voice').value]; $('#note').textContent = n || ''; $('#note').classList.toggle('hide', !n); }
 showNote();
 $('#voice').onchange = () => { LS.set('voice', $('#voice').value); showNote(); };
@@ -111,7 +111,7 @@ onmessage = async e => {
         parts.push(a.audio);
       }
     } finally { t.tokenizer = plain; }
-    const rate = 24000, gap = Math.round(rate * 0.2);
+    const rate = 24000, gap = Math.round(rate * (m.gap || 0.2));
     let len = 0; for (const p of parts) len += p.length + gap;
     const out = new Float32Array(Math.max(1, len - gap)); let o = 0;
     for (const p of parts) { out.set(p.subarray(0, Math.min(p.length, out.length - o)), o); o += p.length + gap; }
@@ -120,12 +120,12 @@ onmessage = async e => {
 };`;
 let worker = null, busy = false, files = {}, wavFile = null;
 function getWorker() { if (!worker) worker = new Worker(URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' })), { type: 'module' }); return worker; }
-function split(text) {
+function split(text, commas) {
   const out = [];
   for (const line of text.split(/\n+/)) {
     const l = line.trim(); if (!l) continue;
-    const parts = l.match(/[^.!?]+[.!?]*["')\]]*\s*/g) || [l]; let cur = '';
-    for (const s of parts) { if ((cur + s).length > 300 && cur) { out.push(cur.trim()); cur = ''; } cur += s; }
+    const parts = (commas ? l.match(/[^.!?,;]+[.!?,;]*["')\]]*\s*/g) : l.match(/[^.!?]+[.!?]*["')\]]*\s*/g)) || [l]; let cur = '';
+    for (const s of parts) { if (cur && ((cur + s).length > 300 || commas)) { out.push(cur.trim()); cur = ''; } cur += s; }
     if (cur.trim()) out.push(cur.trim());
   }
   return out;
@@ -139,10 +139,11 @@ function wav(pcm, rate) {
   return new Blob([b], { type: 'audio/wav' });
 }
 // Raise pitch by playing the audio back a little faster (also shortens it by the same factor).
-function shift(pcm, f) {
-  const out = new Float32Array(Math.floor((pcm.length - 1) / f));
-  for (let i = 0; i < out.length; i++) { const x = i * f, j = x | 0, a = x - j; out[i] = pcm[j] * (1 - a) + (pcm[j + 1] || 0) * a; }
-  return out;
+// Below 1 lowers the pitch and slows it down. wobble adds a slight shake (about 5 times a second).
+function shift(pcm, f, wobble = 0, rate = 24000) {
+  const out = []; let x = 0, i = 0;
+  while (x < pcm.length - 1) { const j = x | 0, a = x - j; out.push(pcm[j] * (1 - a) + pcm[j + 1] * a); x += f * (1 + wobble * Math.sin(2 * Math.PI * 5 * i++ / rate)); }
+  return Float32Array.from(out);
 }
 const msg = t => { $('#msg').textContent = t; };
 $('#go').onclick = async () => {
@@ -150,7 +151,7 @@ $('#go').onclick = async () => {
   const choice = $('#voice').value, country = choice === 'country', pre = PRESETS[choice] || { voice: choice, speed: 1 };
   let text = $('#text').value;
   if (country) for (const [re, s] of COUNTRY_WORDS) text = text.replace(re, s);
-  const parts = split(text);
+  const parts = split(text, pre.commas);
   if (!parts.length) { msg('Type some words first.'); return; }
   busy = true; $('#go').disabled = true; files = {};
   msg('Getting the voice ready…');
@@ -164,11 +165,11 @@ $('#go').onclick = async () => {
       else if (m.type === 'done' || m.type === 'error') done(m);
     };
     w.onerror = e => { e.preventDefault?.(); worker = null; done({ type: 'error', message: e.message || 'the voice could not load' }); };
-    w.postMessage({ parts, voice: pre.voice, speed, accent: pre.accent || '' });
+    w.postMessage({ parts, voice: pre.voice, speed, accent: pre.accent || '', gap: pre.gap || 0.2 });
   });
   busy = false; $('#go').disabled = false;
   if (res.type === 'error') { msg('The voice did not work: ' + res.message + '. Check your connection and try again.'); return; }
-  if (pre.pitch) res.pcm = shift(res.pcm, pre.pitch);
+  if (pre.pitch) res.pcm = shift(res.pcm, pre.pitch, pre.wobble || 0, res.rate);
   const blob = wav(res.pcm, res.rate);
   wavFile = new File([blob], (text.trim().slice(0, 24).replace(/[^\w ]+/g, '').trim() || 'voice') + '.wav', { type: 'audio/wav' });
   const p = $('#player'); if (p.src) URL.revokeObjectURL(p.src); p.src = URL.createObjectURL(blob);
