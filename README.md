@@ -21,6 +21,7 @@ song id merges new/changed tracks by track id and `updated` time.
 - A separate page, tts/index.html, linked from the Layer header. Type text, pick a voice and speed, listen, save a WAV.
 - Uses Kokoro-82M (kokoro-js 1.2.1, q8, WASM) in a Web Worker on the device. First use downloads the model (~90 MB)
   from Hugging Face; the browser caches it after that. Output is 24 kHz mono, parts joined with a short gap.
+- "Narrator (upbeat)" is a preset: af_bella at 1.06x speed, then played back 1.06x faster to lift the pitch about one semitone.
 - "Country drawl" is a character preset, not a real Southern voice: the US male voice (am_michael) at 0.9x speed,
   with the phonemes rewritten before speaking (long i "aɪ" becomes "aː", unstressed -ing becomes -in, "ɛ" before
   n/m becomes "ɪ" so pen sounds like pin) and "you all" read as "y'all".
